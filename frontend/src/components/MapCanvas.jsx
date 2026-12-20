@@ -76,35 +76,13 @@ const BASEMAP_STYLES = {
   }
 };
 
-function configureWorkerOnce() {
-  if (typeof window === "undefined") return;
-  if (window.__geotwinMapLibreWorkerConfigured) return;
-  window.__geotwinMapLibreWorkerConfigured = true;
-
-  try {
-    const candidates = [
-      "/node_modules/maplibre-gl/dist/maplibre-gl-csp-worker.js",
-      "/node_modules/maplibre-gl/dist/maplibre-gl-worker.js"
-    ];
-    const workerUrl =
-      maplibregl.workerUrl || new URL(candidates[0], window.location.origin).href;
-
-    if (typeof maplibregl.setWorkerUrl === "function") {
-      maplibregl.setWorkerUrl(workerUrl);
-    } else {
-      maplibregl.workerUrl = workerUrl;
-    }
-  } catch {
-    // Fallback to MapLibre default worker resolution
-  }
-}
-
-export function MapCanvas({ districtsGeoJson, onHoverFeature }) {
+export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const loadedRef = useRef(false);
   const latestDataRef = useRef(districtsGeoJson);
-  latestDataRef.current = districtsGeoJson;
+  const hoverCallbackRef = useRef(onHoverFeature);
+  const initialBasemapRef = useRef(useGeoStore.getState().layers.basemap);
 
   const selectedId = useGeoStore((s) => s.aoi.selectedId);
   const visible = useGeoStore((s) => s.layers.districts.visible);
@@ -112,66 +90,72 @@ export function MapCanvas({ districtsGeoJson, onHoverFeature }) {
   const basemap = useGeoStore((s) => s.layers.basemap);
   const selectDistrict = useGeoStore((s) => s.selectDistrict);
 
-  const attachDistrictLayers = (map) => {
-    const data = latestDataRef.current || { type: "FeatureCollection", features: [] };
+  useEffect(() => {
+    latestDataRef.current = districtsGeoJson;
+  }, [districtsGeoJson]);
 
-    if (!map.getSource("districts")) {
-      map.addSource("districts", {
-        type: "geojson",
-        data,
-        promoteId: "id"
-      });
-    } else {
-      map.getSource("districts").setData(data);
-    }
-
-    if (!map.getLayer("districts-fill")) {
-      map.addLayer({
-        id: "districts-fill",
-        type: "fill",
-        source: "districts",
-        paint: {
-          "fill-color": [
-            "case",
-            ["boolean", ["feature-state", "selected"], false],
-            "#38bdf8",
-            ["boolean", ["feature-state", "hover"], false],
-            "#22d3ee",
-            "#0ea5e9"
-          ],
-          "fill-opacity": 0.18
-        }
-      });
-    }
-
-    if (!map.getLayer("districts-outline")) {
-      map.addLayer({
-        id: "districts-outline",
-        type: "line",
-        source: "districts",
-        paint: {
-          "line-color": "#7dd3fc",
-          "line-width": [
-            "case",
-            ["boolean", ["feature-state", "selected"], false],
-            2.8,
-            1.2
-          ]
-        }
-      });
-    }
-  };
+  useEffect(() => {
+    hoverCallbackRef.current = onHoverFeature;
+  }, [onHoverFeature]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    configureWorkerOnce();
+    const attachDistrictLayers = (map) => {
+      const data = latestDataRef.current || { type: "FeatureCollection", features: [] };
+
+      if (!map.getSource("districts")) {
+        map.addSource("districts", {
+          type: "geojson",
+          data,
+          promoteId: "id"
+        });
+      } else {
+        map.getSource("districts").setData(data);
+      }
+
+      if (!map.getLayer("districts-fill")) {
+        map.addLayer({
+          id: "districts-fill",
+          type: "fill",
+          source: "districts",
+          paint: {
+            "fill-color": [
+              "case",
+              ["boolean", ["feature-state", "selected"], false],
+              "#38bdf8",
+              ["boolean", ["feature-state", "hover"], false],
+              "#22d3ee",
+              "#0ea5e9"
+            ],
+            "fill-opacity": 0.2
+          }
+        });
+      }
+
+      if (!map.getLayer("districts-outline")) {
+        map.addLayer({
+          id: "districts-outline",
+          type: "line",
+          source: "districts",
+          paint: {
+            "line-color": "#7dd3fc",
+            "line-width": [
+              "case",
+              ["boolean", ["feature-state", "selected"], false],
+              2.8,
+              1.4
+            ]
+          }
+        });
+      }
+    };
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: BASEMAP_STYLES[basemap] || BASEMAP_STYLES.dark,
-      center: [75.7139, 19.7515],
-      zoom: 6.2
+      style: BASEMAP_STYLES[initialBasemapRef.current] || BASEMAP_STYLES.dark,
+      center: [73.0297, 19.055],
+      zoom: 11.2
     });
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
@@ -194,7 +178,7 @@ export function MapCanvas({ districtsGeoJson, onHoverFeature }) {
       }
       hoveredId = feature.id;
       map.setFeatureState({ source: "districts", id: hoveredId }, { hover: true });
-      onHoverFeature?.(feature.properties || null);
+      hoverCallbackRef.current?.(feature.properties || null);
     };
 
     const handleMouseLeave = () => {
@@ -203,7 +187,7 @@ export function MapCanvas({ districtsGeoJson, onHoverFeature }) {
         map.setFeatureState({ source: "districts", id: hoveredId }, { hover: false });
         hoveredId = null;
       }
-      onHoverFeature?.(null);
+      hoverCallbackRef.current?.(null);
     };
 
     const handleClick = (e) => {
@@ -230,7 +214,7 @@ export function MapCanvas({ districtsGeoJson, onHoverFeature }) {
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [selectDistrict]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -245,8 +229,20 @@ export function MapCanvas({ districtsGeoJson, onHoverFeature }) {
     const source = map.getSource("districts");
     if (source && districtsGeoJson) {
       source.setData(districtsGeoJson);
+      if (districtsGeoJson.features?.length) {
+        const bounds = new maplibregl.LngLatBounds();
+        for (const f of districtsGeoJson.features) {
+          if (f.bbox && f.bbox.every(Number.isFinite)) {
+            bounds.extend([f.bbox[0], f.bbox[1]]);
+            bounds.extend([f.bbox[2], f.bbox[3]]);
+          }
+        }
+        if (!bounds.isEmpty() && !selectedId) {
+          map.fitBounds(bounds, { padding: 56, maxZoom: 12.2, duration: 500 });
+        }
+      }
     }
-  }, [districtsGeoJson]);
+  }, [districtsGeoJson, selectedId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -288,10 +284,25 @@ export function MapCanvas({ districtsGeoJson, onHoverFeature }) {
           [minLng, minLat],
           [maxLng, maxLat]
         ],
-        { padding: 48, duration: 600 }
+        { padding: 56, duration: 600 }
       );
     }
   }, [selectedId, districtsGeoJson]);
 
-  return <div ref={containerRef} className="h-full w-full" />;
+  return (
+    <div className="relative h-full w-full">
+      <div ref={containerRef} className="h-full w-full" />
+      <div className="pointer-events-none absolute bottom-10 left-3 rounded border border-slate-700/80 bg-slate-900/90 px-2.5 py-2 text-[11px] text-slate-200 space-y-1">
+        <div className="font-semibold text-slate-300">Legend</div>
+        <div className="flex items-center gap-2">
+          <span className="inline-block h-2.5 w-2.5 rounded-sm bg-sky-500/50 border border-sky-300" />
+          <span>{dataMode === "demo" ? "Navi Mumbai Demo AOI" : "District AOI"}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="inline-block h-2.5 w-2.5 rounded-sm bg-sky-400 border border-white" />
+          <span>Selected AOI</span>
+        </div>
+      </div>
+    </div>
+  );
 }

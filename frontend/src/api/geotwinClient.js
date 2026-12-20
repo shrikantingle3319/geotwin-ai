@@ -65,8 +65,9 @@ export function normalizeFeature(feature, index = 0, fallbackStateCode = "27") {
         "Unknown AOI",
       localName: props.d_pan_name || "",
       stateCode: String(props.stcode11 || props.state_lgd || fallbackStateCode),
-      source: props.source || "LGD / NIC Bharatmaps",
-      license: props.license || "CC-BY-4.0"
+      source: props.source || props.source_name || "LGD / NIC Bharatmaps",
+      license: props.license || "CC-BY-4.0",
+      data_mode: props.data_mode || "live"
     }
   };
 }
@@ -87,7 +88,7 @@ function toFeatureCollection(raw, fallbackStateCode) {
   return {
     type: "FeatureCollection",
     features,
-    meta: raw?.meta || raw?.pagination || null
+    meta: raw?.metadata || raw?.meta || raw?.pagination || null
   };
 }
 
@@ -143,6 +144,11 @@ export const geotwinClient = {
     return toFeatureCollection(raw, stateCode);
   },
 
+  async fetchDemoNaviMumbai(signal) {
+    const raw = await requestJson("/api/aoi/demo-navi-mumbai", { signal });
+    return toFeatureCollection(raw, "27");
+  },
+
   async fetchSubdistricts({ stateCode = "27", districtId, simplify = 0.005, signal } = {}) {
     const qs = buildQuery({ state_code: stateCode, district_id: districtId, simplify });
     const raw = await requestJson(`/api/aoi/subdistricts${qs}`, { signal });
@@ -163,14 +169,26 @@ export const geotwinClient = {
     return requestJson(`/api/layers/${sourceId}${qs}`, { signal });
   },
 
-  async queryRagStub({ query, selectedDistrictId }, signal) {
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    return {
-      answer: selectedDistrictId
-        ? `Stubbed spatial-RAG response for district ${selectedDistrictId}: "${query}". Connect POST /api/rag/query to enable pgvector retrieval.`
-        : `Stubbed spatial-RAG response for "${query}". Select a district on the map to scope retrieval.`,
-      matchedAoiIds: selectedDistrictId ? [String(selectedDistrictId)] : [],
-      citations: [{ label: "LGD / NIC Bharatmaps", license: "CC-BY-4.0" }]
-    };
+  fetchWeatherSummary({ lat = 19.033, lon = 73.0297, hours = 24, signal } = {}) {
+    const qs = buildQuery({ lat, lon, hours });
+    return requestJson(`/api/analytics/navi-mumbai/weather-summary${qs}`, { signal });
+  },
+
+  fetchMlReadiness(signal) {
+    return requestJson("/api/analytics/ml-readiness", { signal });
+  },
+
+  queryRag({ query, selectedAoiId, selectedAoiName, lat, lon }, signal) {
+    return requestJson("/api/rag/query", {
+      method: "POST",
+      signal,
+      body: {
+        query,
+        selected_aoi_id: selectedAoiId ? String(selectedAoiId) : null,
+        selected_aoi_name: selectedAoiName || null,
+        lat: lat ?? null,
+        lon: lon ?? null
+      }
+    });
   }
 };

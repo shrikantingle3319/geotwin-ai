@@ -1,27 +1,63 @@
 import os
-from fastapi import Query
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+
 import psycopg
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
+
+from backend.data.navi_mumbai_demo import NAVI_MUMBAI_DEMO_NODES
+from backend.routers.ai import router as ai_router
+from backend.routers.analytics import router as analytics_router
 from backend.routers.layers import router as layers_router
 
 load_dotenv()
-app = FastAPI(title="GeoTwin AI API", version="0.2.0")
-app.include_router(layers_router)
+
+app = FastAPI(
+    title="GeoTwin AI API",
+    version="0.3.0",
+    description="Geospatial digital-twin API for Navi Mumbai and Maharashtra (software-only MVP).",
+)
+
+raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+allowed_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
+app.include_router(layers_router)
+app.include_router(analytics_router)
+app.include_router(ai_router)
+
+
+def _db_configured() -> bool:
+    return all((os.getenv(k) or "").strip() for k in ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"))
+
+
 def get_conninfo() -> str:
+    if not _db_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Database credentials are not configured. Set POSTGRES_USER, POSTGRES_PASSWORD, and POSTGRES_DB in .env.",
+        )
     return make_conninfo(
         host=os.getenv("POSTGRES_HOST", "127.0.0.1"),
         port=os.getenv("POSTGRES_PORT", "5432"),
@@ -31,7 +67,18 @@ def get_conninfo() -> str:
     )
 
 
-def _to_feature_collection(rows: list[dict]) -> dict:
+def _safe_connect():
+    conninfo = get_conninfo()
+    try:
+        return psycopg.connect(conninfo, row_factory=dict_row, connect_timeout=4)
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"PostgreSQL/PostGIS is unreachable: {str(exc)[:200]}",
+        ) from exc
+
+
+def _to_feature_collection(rows: list[dict], *, data_mode: str = "live") -> dict:
     features = [
         {
             "type": "Feature",
@@ -41,37 +88,86 @@ def _to_feature_collection(rows: list[dict]) -> dict:
                 "zone_type": row["zone_type"],
                 "parent_name": row["parent_name"],
                 "source_name": row["source_name"],
+                "data_mode": data_mode,
                 **(row["properties"] or {}),
             },
             "geometry": row["geometry"],
         }
         for row in rows
     ]
-    return {"type": "FeatureCollection", "features": features}
+    return {
+        "type": "FeatureCollection",
+        "metadata": {
+            "data_mode": data_mode,
+            "crs": "EPSG:4326",
+            "count": len(features),
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        },
+        "features": features,
+    }
+
 
 @app.get("/")
-def root() -> dict:
-    return {"message": "GeoTwin AI API is running", "docs": "/docs"}
+def root() -> Dict[str, Any]:
+    return {
+        "message": "GeoTwin AI API is running",
+        "version": app.version,
+        "docs": "/docs",
+        "health": "/health",
+    }
+
 
 @app.get("/health")
-def health() -> dict:
-    with psycopg.connect(get_conninfo(), row_factory=dict_row) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT extname, extversion
-                FROM pg_extension
-                WHERE extname IN ('postgis', 'vector')
-                ORDER BY extname
-                """
-            )
-            extensions = cur.fetchall()
-    return {"status": "ok", "extensions": extensions}
+def health() -> Dict[str, Any]:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    if not _db_configured():
+        return {
+            "status": "degraded",
+            "db_status": "not_configured",
+            "extensions": {},
+            "extensions_list": [],
+            "note": "PostgreSQL environment variables are not set; demo reference layers and live public APIs remain available.",
+            "checked_at": timestamp,
+        }
+    try:
+        with psycopg.connect(get_conninfo(), row_factory=dict_row, connect_timeout=4) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT extname, extversion
+                    FROM pg_extension
+                    WHERE extname IN ('postgis', 'vector')
+                    ORDER BY extname
+                    """
+                )
+                rows = cur.fetchall()
+        ext_map = {row["extname"]: row["extversion"] for row in rows}
+        return {
+            "status": "ok",
+            "db_status": "connected",
+            "extensions": ext_map,
+            "extensions_list": rows,
+            "checked_at": timestamp,
+        }
+    except Exception as exc:
+        return {
+            "status": "degraded",
+            "db_status": "unreachable",
+            "extensions": {},
+            "extensions_list": [],
+            "error": str(exc)[:200],
+            "checked_at": timestamp,
+        }
+
+
+@app.get("/api/aoi/demo-navi-mumbai")
+def get_demo_navi_mumbai() -> Dict[str, Any]:
+    return NAVI_MUMBAI_DEMO_NODES
 
 
 @app.get("/api/aoi/state")
 def get_state() -> dict:
-    with psycopg.connect(get_conninfo(), row_factory=dict_row) as conn:
+    with _safe_connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -87,20 +183,29 @@ def get_state() -> dict:
 
 
 @app.get("/api/aoi/districts")
-def get_districts(q: str | None = Query(default=None, max_length=100)) -> dict:
-    sql = """
-        SELECT id, name, zone_type, parent_name, source_name, properties,
-               ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, 0.002))::json AS geometry
-        FROM aoi_boundaries
-        WHERE zone_type = 'district'
-    """
-    params: list = []
+def get_districts(
+    q: Optional[str] = Query(default=None, max_length=100),
+    state_code: Optional[str] = Query(default=None, max_length=10),
+    simplify: float = Query(default=0.002, ge=0.0, le=0.1),
+) -> dict:
+    clauses = ["zone_type = 'district'"]
+    params: list = [simplify]
     if q:
-        sql += " AND name ILIKE %s"
+        clauses.append("name ILIKE %s")
         params.append(f"%{q.strip()}%")
-    sql += " ORDER BY name"
+    if state_code:
+        clauses.append("(properties->>'stcode11' = %s OR properties->>'state_lgd' = %s OR properties->>'st_lgd' = %s)")
+        params.extend([state_code.strip(), state_code.strip(), state_code.strip()])
 
-    with psycopg.connect(get_conninfo(), row_factory=dict_row) as conn:
+    sql = f"""
+        SELECT id, name, zone_type, parent_name, source_name, properties,
+               ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, %s))::json AS geometry
+        FROM aoi_boundaries
+        WHERE {' AND '.join(clauses)}
+        ORDER BY name
+    """
+
+    with _safe_connect() as conn:
         with conn.cursor() as cur:
             cur.execute(sql, params)
             rows = cur.fetchall()
@@ -109,18 +214,29 @@ def get_districts(q: str | None = Query(default=None, max_length=100)) -> dict:
 
 @app.get("/api/aoi/subdistricts")
 def get_subdistricts(
-    district: str | None = Query(default=None, max_length=100),
-    bbox: str | None = Query(default=None, description="minLon,minLat,maxLon,maxLat"),
+    district: Optional[str] = Query(default=None, max_length=100),
+    district_id: Optional[str] = Query(default=None, max_length=50),
+    bbox: Optional[str] = Query(default=None, description="minLon,minLat,maxLon,maxLat"),
+    simplify: float = Query(default=0.001, ge=0.0, le=0.1),
 ) -> dict:
-    if not district and not bbox:
-        raise HTTPException(status_code=400, detail="Provide either ?district= or ?bbox=minLon,minLat,maxLon,maxLat.")
+    if not district and not district_id and not bbox:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide ?district=, ?district_id=, or ?bbox=minLon,minLat,maxLon,maxLat.",
+        )
 
     clauses = ["zone_type = 'subdistrict'"]
-    params: list = []
+    params: list = [simplify]
 
     if district:
         clauses.append("parent_name ILIKE %s")
         params.append(district.strip())
+
+    if district_id:
+        clauses.append(
+            "(properties->>'dtcode11' = %s OR properties->>'district_lgd' = %s OR properties->>'dist_lgd_now' = %s)"
+        )
+        params.extend([district_id.strip(), district_id.strip(), district_id.strip()])
 
     if bbox:
         try:
@@ -132,21 +248,22 @@ def get_subdistricts(
 
     sql = f"""
         SELECT id, name, zone_type, parent_name, source_name, properties,
-               ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, 0.001))::json AS geometry
+               ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, %s))::json AS geometry
         FROM aoi_boundaries
         WHERE {' AND '.join(clauses)}
         ORDER BY name
         LIMIT 250
     """
-    with psycopg.connect(get_conninfo(), row_factory=dict_row) as conn:
+    with _safe_connect() as conn:
         with conn.cursor() as cur:
             cur.execute(sql, params)
             rows = cur.fetchall()
     return _to_feature_collection(rows)
 
+
 @app.get("/api/aoi/wards")
 def get_wards(simplify: float = Query(0.0005, ge=0.0, le=0.1)) -> dict:
-    with psycopg.connect(get_conninfo(), row_factory=dict_row) as conn:
+    with _safe_connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -189,6 +306,7 @@ def get_wards(simplify: float = Query(0.0005, ge=0.0, le=0.1)) -> dict:
     ]
     return {"type": "FeatureCollection", "features": features}
 
+
 @app.get("/api/aoi/villages")
 def get_villages(
     bbox: str = Query(..., description="minLon,minLat,maxLon,maxLat"),
@@ -199,7 +317,7 @@ def get_villages(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid bbox format.") from exc
 
-    with psycopg.connect(get_conninfo(), row_factory=dict_row) as conn:
+    with _safe_connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -218,39 +336,66 @@ def get_villages(
 
 
 @app.get("/api/weather/latest")
-def get_latest_weather() -> dict:
-    with psycopg.connect(get_conninfo(), row_factory=dict_row) as conn:
+def get_latest_weather(
+    district_id: Optional[str] = Query(default=None, max_length=50),
+    lat: Optional[float] = Query(default=None, ge=-90, le=90),
+    lon: Optional[float] = Query(default=None, ge=-180, le=180),
+) -> dict:
+    with _safe_connect() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT
-                    a.name AS region,
-                    w.observed_at,
-                    w.temperature_2m,
-                    w.relative_humidity_2m,
-                    w.precipitation,
-                    w.wind_speed_10m,
-                    w.weather_code,
-                    w.source_name,
-                    w.fetched_at
-                FROM weather_observations w
-                JOIN aoi_boundaries a ON a.id = w.aoi_id
-                ORDER BY w.observed_at DESC
-                LIMIT 1
-                """
-            )
+            if district_id:
+                cur.execute(
+                    """
+                    SELECT
+                        a.name AS region,
+                        w.observed_at,
+                        w.temperature_2m,
+                        w.relative_humidity_2m,
+                        w.precipitation,
+                        w.wind_speed_10m,
+                        w.weather_code,
+                        w.source_name,
+                        w.fetched_at
+                    FROM weather_observations w
+                    JOIN aoi_boundaries a ON a.id = w.aoi_id
+                    WHERE a.id::text = %s OR a.properties->>'dtcode11' = %s OR a.properties->>'district_lgd' = %s
+                    ORDER BY w.observed_at DESC
+                    LIMIT 1
+                    """,
+                    (district_id, district_id, district_id),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT
+                        a.name AS region,
+                        w.observed_at,
+                        w.temperature_2m,
+                        w.relative_humidity_2m,
+                        w.precipitation,
+                        w.wind_speed_10m,
+                        w.weather_code,
+                        w.source_name,
+                        w.fetched_at
+                    FROM weather_observations w
+                    JOIN aoi_boundaries a ON a.id = w.aoi_id
+                    ORDER BY w.observed_at DESC
+                    LIMIT 1
+                    """
+                )
             row = cur.fetchone()
 
     if not row:
         raise HTTPException(status_code=404, detail="No weather observations stored yet.")
 
     row["attribution"] = "Weather data by Open-Meteo.com (CC BY 4.0)"
+    row["freshness_mode"] = "cached"
     return row
 
 
 @app.get("/api/status")
 def get_status() -> dict:
-    with psycopg.connect(get_conninfo(), row_factory=dict_row) as conn:
+    with _safe_connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """

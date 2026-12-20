@@ -1,0 +1,128 @@
+NAVI_MUMBAI_CENTER = {"lat": 19.0330, "lon": 73.0297}
+
+NAVI_MUMBAI_DEMO_NODES = {
+    "type": "FeatureCollection",
+    "crs": {"type": "name", "properties": {"name": "EPSG:4326"}},
+    "metadata": {
+        "data_mode": "demo",
+        "is_reference_boundary": True,
+        "crs": "EPSG:4326",
+        "attribution": "Approximate reference points for Navi Mumbai MVP demonstration only; not surveyed administrative boundaries.",
+    },
+    "features": [
+        {
+            "type": "Feature",
+            "id": "nm-vashi",
+            "properties": {
+                "id": "nm-vashi",
+                "name": "Vashi",
+                "zone_type": "demo_node",
+                "parent_name": "Navi Mumbai",
+                "stateCode": "27",
+                "source": "GeoTwin Reference Demo (approximate)",
+                "license": "CC0-1.0",
+                "data_mode": "demo",
+                "node_type": "commercial_residential",
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[72.988, 19.062], [73.012, 19.062], [73.012, 19.086], [72.988, 19.086], [72.988, 19.062]]],
+            },
+        },
+        {
+            "type": "Feature",
+            "id": "nm-sanpada",
+            "properties": {
+                "id": "nm-sanpada",
+                "name": "Sanpada",
+                "zone_type": "demo_node",
+                "parent_name": "Navi Mumbai",
+                "stateCode": "27",
+                "source": "GeoTwin Reference Demo (approximate)",
+                "license": "CC0-1.0",
+                "data_mode": "demo",
+                "node_type": "residential_transit",
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[73.005, 19.051], [73.025, 19.051], [73.025, 19.070], [73.005, 19.070], [73.005, 19.051]]],
+            },
+        },
+        {
+            "type": "Feature",
+            "id": "nm-nerul",
+            "properties": {
+                "id": "nm-nerul",
+                "name": "Nerul",
+                "zone_type": "demo_node",
+                "parent_name": "Navi Mumbai",
+                "stateCode": "27",
+                "source": "GeoTwin Reference Demo (approximate)",
+                "license": "CC0-1.0",
+                "data_mode": "demo",
+                "node_type": "residential_institutional",
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[73.004, 19.021], [73.031, 19.021], [73.031, 19.046], [73.004, 19.046], [73.004, 19.021]]],
+            },
+        },
+        {
+            "type": "Feature",
+            "id": "nm-belapur",
+            "properties": {
+                "id": "nm-belapur",
+                "name": "CBD Belapur",
+                "zone_type": "demo_node",
+                "parent_name": "Navi Mumbai",
+                "stateCode": "27",
+                "source": "GeoTwin Reference Demo (approximate)",
+                "license": "CC0-1.0",
+                "data_mode": "demo",
+                "node_type": "civic_commercial",
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[73.026, 19.004], [73.053, 19.004], [73.053, 19.029], [73.026, 19.029], [73.026, 19.004]]],
+            },
+        },
+        {
+            "type": "Feature",
+            "id": "nm-kharghar",
+            "properties": {
+                "id": "nm-kharghar",
+                "name": "Kharghar",
+                "zone_type": "demo_node",
+                "parent_name": "Navi Mumbai",
+                "stateCode": "27",
+                "source": "GeoTwin Reference Demo (approximate)",
+                "license": "CC0-1.0",
+                "data_mode": "demo",
+                "node_type": "residential_hills",
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[73.054, 19.021], [73.084, 19.021], [73.084, 19.055], [73.054, 19.055], [73.054, 19.021]]],
+            },
+        },
+        {
+            "type": "Feature",
+            "id": "nm-airoli",
+            "properties": {
+                "id": "nm-airoli",
+                "name": "Airoli",
+                "zone_type": "demo_node",
+                "parent_name": "Navi Mumbai",
+                "stateCode": "27",
+                "source": "GeoTwin Reference Demo (approximate)",
+                "license": "CC0-1.0",
+                "data_mode": "demo",
+                "node_type": "it_industrial",
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[72.986, 19.142], [73.016, 19.142], [73.016, 19.170], [72.986, 19.170], [72.986, 19.142]]],
+            },
+        },
+    ],
+}
