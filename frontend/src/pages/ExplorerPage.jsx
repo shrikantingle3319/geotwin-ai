@@ -11,12 +11,24 @@ export function ExplorerPage() {
     type: "FeatureCollection",
     features: []
   });
+  const [biodiversityGeoJson, setBiodiversityGeoJson] = useState({
+    type: "FeatureCollection",
+    features: []
+  });
+  const [bioEnabled, setBioEnabled] = useState(true);
+  const [osmFeature, setOsmFeature] = useState("");
+  const [osmGeoJson, setOsmGeoJson] = useState({
+    type: "FeatureCollection",
+    features: []
+  });
   const [dataMode, setDataMode] = useState("live");
   const [status, setStatus] = useState("loading");
   const [errorMsg, setErrorMsg] = useState("");
   const [hoverProps, setHoverProps] = useState(null);
   const [registrySources, setRegistrySources] = useState([]);
   const [weatherSummary, setWeatherSummary] = useState(null);
+  const [aqSummary, setAqSummary] = useState(null);
+  const [sentinelCatalog, setSentinelCatalog] = useState(null);
   const [mlReadiness, setMlReadiness] = useState(null);
   const [ragQuery, setRagQuery] = useState("");
   const [ragResult, setRagResult] = useState(null);
@@ -58,12 +70,80 @@ export function ExplorerPage() {
       .catch(() => setWeatherSummary({ status: "unavailable", freshness_mode: "unavailable" }));
 
     geotwinClient
+      .fetchAirQualitySummary({ hours: 24, signal: controller.signal })
+      .then((res) => setAqSummary(res))
+      .catch(() => setAqSummary({ status: "unavailable", freshness_mode: "unavailable" }));
+
+    geotwinClient
+      .fetchSentinel2Catalog({ limit: 5, signal: controller.signal })
+      .then((res) => setSentinelCatalog(res))
+      .catch(() => {});
+
+    geotwinClient
       .fetchMlReadiness(controller.signal)
       .then((res) => setMlReadiness(res))
       .catch(() => {});
 
     return () => controller.abort();
   }, [setHealth]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+
+    async function loadBio() {
+      if (!bioEnabled) {
+        setBiodiversityGeoJson({ type: "FeatureCollection", features: [] });
+        return;
+      }
+      try {
+        const res = await geotwinClient.fetchInaturalistGeoJson({
+          perPage: 40,
+          signal: controller.signal
+        });
+        if (!cancelled && res?.data) {
+          setBiodiversityGeoJson(res.data);
+        }
+      } catch {
+        // Keep map responsive if upstream times out
+      }
+    }
+
+    loadBio();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [bioEnabled]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+
+    async function loadOsm() {
+      if (!osmFeature) {
+        setOsmGeoJson({ type: "FeatureCollection", features: [] });
+        return;
+      }
+      try {
+        const res = await geotwinClient.fetchOsmGeoJson({
+          feature: osmFeature,
+          signal: controller.signal
+        });
+        if (!cancelled && res?.data) {
+          setOsmGeoJson(res.data);
+        }
+      } catch {
+        // Keep map responsive if upstream times out
+      }
+    }
+
+    loadOsm();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [osmFeature]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -88,7 +168,9 @@ export function ExplorerPage() {
           if (cancelled) return;
           setDistrictsGeoJson(demo);
           setDataMode("demo");
-          setErrorMsg("PostGIS unavailable — displaying clearly labelled Navi Mumbai reference demo nodes.");
+          setErrorMsg(
+            "PostGIS unavailable — displaying clearly labelled Navi Mumbai reference demo nodes."
+          );
           setStatus("ready");
         } catch (demoErr) {
           if (demoErr.name === "AbortError" || cancelled) return;
@@ -143,6 +225,8 @@ export function ExplorerPage() {
   };
 
   const currentTemp = weatherSummary?.series?.[0]?.temperature_2m;
+  const currentPm25 = aqSummary?.current?.pm2_5;
+  const latestSceneDate = sentinelCatalog?.data?.[0]?.acquired_start?.slice(0, 10);
 
   return (
     <div className="flex h-screen w-screen flex-col bg-slate-950 text-slate-100 overflow-hidden">
@@ -211,16 +295,20 @@ export function ExplorerPage() {
           <span className="font-medium text-slate-100">Navi Mumbai</span>
         </div>
         <div className="flex items-center gap-1.5 whitespace-nowrap">
-          <span className="text-slate-400">Forecast Temp:</span>
+          <span className="text-slate-400">Temp:</span>
           <span className="font-mono text-sky-300">
-            {typeof currentTemp === "number" ? `${currentTemp} °C` : "unavailable"}
+            {typeof currentTemp === "number" ? `${currentTemp} °C` : "—"}
           </span>
         </div>
         <div className="flex items-center gap-1.5 whitespace-nowrap">
-          <span className="text-slate-400">Freshness:</span>
-          <span className="uppercase text-emerald-300">
-            {weatherSummary?.freshness_mode || "loading"}
+          <span className="text-slate-400">PM2.5:</span>
+          <span className="font-mono text-emerald-300">
+            {typeof currentPm25 === "number" ? `${currentPm25} µg/m³` : "—"}
           </span>
+        </div>
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className="text-slate-400">Sentinel-2:</span>
+          <span className="font-mono text-indigo-300">{latestSceneDate || "—"}</span>
         </div>
         <div className="flex items-center gap-1.5 whitespace-nowrap">
           <span className="text-slate-400">Sources:</span>
@@ -232,6 +320,8 @@ export function ExplorerPage() {
         <main className="relative flex-1 min-w-0">
           <MapCanvas
             districtsGeoJson={districtsGeoJson}
+            biodiversityGeoJson={biodiversityGeoJson}
+            osmGeoJson={osmGeoJson}
             dataMode={dataMode}
             onHoverFeature={handleHoverFeature}
           />
@@ -254,15 +344,12 @@ export function ExplorerPage() {
             </div>
           )}
 
-          {status === "empty" && (
-            <div className="absolute top-3 left-3 rounded bg-slate-900/95 px-3 py-2 text-xs text-slate-300 border border-slate-700">
-              No districts returned for state {stateCode}.
-            </div>
-          )}
-
           {hoverProps && (
             <div className="pointer-events-none absolute bottom-3 right-3 rounded bg-slate-900/90 px-3 py-1.5 text-xs text-slate-200 border border-slate-700">
-              {hoverProps.name} <span className="text-slate-400">({hoverProps.id})</span>
+              {hoverProps.name}{" "}
+              <span className="text-slate-400">
+                ({hoverProps.scientific_name || hoverProps.feature_kind || hoverProps.id})
+              </span>
             </div>
           )}
         </main>
@@ -295,10 +382,25 @@ export function ExplorerPage() {
               </button>
             </div>
 
-            {drawer.tab === "layers" && <LayerManager registrySources={registrySources} />}
+            {drawer.tab === "layers" && (
+              <LayerManager
+                registrySources={registrySources}
+                bioEnabled={bioEnabled}
+                bioCount={biodiversityGeoJson.features.length}
+                onToggleBio={() => setBioEnabled((v) => !v)}
+                osmFeature={osmFeature}
+                osmCount={osmGeoJson.features.length}
+                onSelectOsmFeature={setOsmFeature}
+              />
+            )}
             {drawer.tab === "inspector" && <FeatureInspector selectedFeature={selectedFeature} />}
             {drawer.tab === "analytics" && (
-              <AnalyticsPanel weatherSummary={weatherSummary} mlReadiness={mlReadiness} />
+              <AnalyticsPanel
+                weatherSummary={weatherSummary}
+                aqSummary={aqSummary}
+                sentinelCatalog={sentinelCatalog}
+                mlReadiness={mlReadiness}
+              />
             )}
             {drawer.tab === "ai" && (
               <div className="space-y-3 text-sm">
@@ -307,7 +409,7 @@ export function ExplorerPage() {
                     rows={3}
                     value={ragQuery}
                     onChange={(e) => setRagQuery(e.target.value)}
-                    placeholder="Ask about Sanpada, Navi Mumbai weather, OpenAQ, or Copernicus…"
+                    placeholder="Ask about Navi Mumbai AQI, weather, elevation, Sentinel-2, or Sanpada…"
                     className="w-full rounded border border-slate-700 bg-slate-950 p-2 text-xs text-slate-100"
                   />
                   <button

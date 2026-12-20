@@ -6,7 +6,15 @@ const MODE_BADGE = {
   tiles: "bg-indigo-500/20 text-indigo-300 border-indigo-500/40"
 };
 
-export function LayerManager({ registrySources = [] }) {
+export function LayerManager({
+  registrySources = [],
+  bioEnabled = false,
+  bioCount = 0,
+  onToggleBio,
+  osmFeature = "",
+  osmCount = 0,
+  onSelectOsmFeature
+}) {
   const visible = useGeoStore((s) => s.layers.districts.visible);
   const opacity = useGeoStore((s) => s.layers.districts.opacity);
   const basemap = useGeoStore((s) => s.layers.basemap);
@@ -52,6 +60,40 @@ export function LayerManager({ registrySources = [] }) {
             onChange={(e) => setDistrictOpacity(Number(e.target.value))}
             className="w-full"
           />
+        </div>
+      </div>
+
+      <div className="rounded border border-slate-800 bg-slate-950/60 p-3 space-y-2.5">
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+          Live Keyless Overlays
+        </div>
+        <label className="flex items-center justify-between cursor-pointer text-xs">
+          <span className="flex items-center gap-2">
+            <span className="inline-block h-2 w-2 rounded-full bg-emerald-400" />
+            iNaturalist Species ({bioCount})
+          </span>
+          <input type="checkbox" checked={bioEnabled} onChange={onToggleBio} />
+        </label>
+
+        <div className="space-y-1 text-xs">
+          <div className="flex justify-between text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-2 w-2 rounded-full bg-amber-400" />
+              OSM Overpass Overlay
+            </span>
+            <span>{osmCount > 0 ? `${osmCount} pts` : ""}</span>
+          </div>
+          <select
+            value={osmFeature}
+            onChange={(e) => onSelectOsmFeature?.(e.target.value)}
+            className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs"
+          >
+            <option value="">Off</option>
+            <option value="hospital">Hospitals</option>
+            <option value="water">Water Bodies</option>
+            <option value="forest">Forests / Green Areas</option>
+            <option value="road">Primary Roads</option>
+          </select>
         </div>
       </div>
 

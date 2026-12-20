@@ -46,13 +46,7 @@ const BASEMAP_STYLES = {
         attribution: "&copy; OpenStreetMap contributors"
       }
     },
-    layers: [
-      {
-        id: "basemap-layer",
-        type: "raster",
-        source: "basemap"
-      }
-    ]
+    layers: [{ id: "basemap-layer", type: "raster", source: "basemap" }]
   },
   satellite: {
     version: 8,
@@ -66,21 +60,25 @@ const BASEMAP_STYLES = {
         attribution: "Tiles &copy; Esri"
       }
     },
-    layers: [
-      {
-        id: "basemap-layer",
-        type: "raster",
-        source: "basemap"
-      }
-    ]
+    layers: [{ id: "basemap-layer", type: "raster", source: "basemap" }]
   }
 };
 
-export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature }) {
+const EMPTY_FC = { type: "FeatureCollection", features: [] };
+
+export function MapCanvas({
+  districtsGeoJson,
+  biodiversityGeoJson,
+  osmGeoJson,
+  dataMode = "live",
+  onHoverFeature
+}) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const loadedRef = useRef(false);
   const latestDataRef = useRef(districtsGeoJson);
+  const latestBioRef = useRef(biodiversityGeoJson);
+  const latestOsmRef = useRef(osmGeoJson);
   const hoverCallbackRef = useRef(onHoverFeature);
   const initialBasemapRef = useRef(useGeoStore.getState().layers.basemap);
 
@@ -95,21 +93,24 @@ export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature 
   }, [districtsGeoJson]);
 
   useEffect(() => {
+    latestBioRef.current = biodiversityGeoJson;
+  }, [biodiversityGeoJson]);
+
+  useEffect(() => {
+    latestOsmRef.current = osmGeoJson;
+  }, [osmGeoJson]);
+
+  useEffect(() => {
     hoverCallbackRef.current = onHoverFeature;
   }, [onHoverFeature]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const attachDistrictLayers = (map) => {
-      const data = latestDataRef.current || { type: "FeatureCollection", features: [] };
-
+    const attachLayers = (map) => {
+      const data = latestDataRef.current || EMPTY_FC;
       if (!map.getSource("districts")) {
-        map.addSource("districts", {
-          type: "geojson",
-          data,
-          promoteId: "id"
-        });
+        map.addSource("districts", { type: "geojson", data, promoteId: "id" });
       } else {
         map.getSource("districts").setData(data);
       }
@@ -140,12 +141,49 @@ export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature 
           source: "districts",
           paint: {
             "line-color": "#7dd3fc",
-            "line-width": [
-              "case",
-              ["boolean", ["feature-state", "selected"], false],
-              2.8,
-              1.4
-            ]
+            "line-width": ["case", ["boolean", ["feature-state", "selected"], false], 2.8, 1.4]
+          }
+        });
+      }
+
+      const bio = latestBioRef.current || EMPTY_FC;
+      if (!map.getSource("biodiversity")) {
+        map.addSource("biodiversity", { type: "geojson", data: bio });
+      } else {
+        map.getSource("biodiversity").setData(bio);
+      }
+      if (!map.getLayer("biodiversity-points")) {
+        map.addLayer({
+          id: "biodiversity-points",
+          type: "circle",
+          source: "biodiversity",
+          paint: {
+            "circle-radius": 5,
+            "circle-color": "#34d399",
+            "circle-stroke-color": "#064e3b",
+            "circle-stroke-width": 1.2,
+            "circle-opacity": 0.9
+          }
+        });
+      }
+
+      const osm = latestOsmRef.current || EMPTY_FC;
+      if (!map.getSource("osm")) {
+        map.addSource("osm", { type: "geojson", data: osm });
+      } else {
+        map.getSource("osm").setData(osm);
+      }
+      if (!map.getLayer("osm-points")) {
+        map.addLayer({
+          id: "osm-points",
+          type: "circle",
+          source: "osm",
+          paint: {
+            "circle-radius": 5.5,
+            "circle-color": "#fbbf24",
+            "circle-stroke-color": "#451a03",
+            "circle-stroke-width": 1.2,
+            "circle-opacity": 0.92
           }
         });
       }
@@ -165,14 +203,13 @@ export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature 
 
     const handleLoad = () => {
       loadedRef.current = true;
-      attachDistrictLayers(map);
+      attachLayers(map);
     };
 
     const handleMouseMove = (e) => {
       const feature = e.features?.[0];
       if (!feature) return;
       map.getCanvas().style.cursor = "pointer";
-
       if (hoveredId !== null && hoveredId !== feature.id) {
         map.setFeatureState({ source: "districts", id: hoveredId }, { hover: false });
       }
@@ -190,6 +227,18 @@ export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature 
       hoverCallbackRef.current?.(null);
     };
 
+    const handlePointHover = (e) => {
+      const feature = e.features?.[0];
+      if (!feature) return;
+      map.getCanvas().style.cursor = "pointer";
+      hoverCallbackRef.current?.(feature.properties || null);
+    };
+
+    const handlePointLeave = () => {
+      map.getCanvas().style.cursor = "";
+      hoverCallbackRef.current?.(null);
+    };
+
     const handleClick = (e) => {
       const feature = e.features?.[0];
       if (!feature?.id) return;
@@ -201,16 +250,15 @@ export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature 
     map.on("mousemove", "districts-fill", handleMouseMove);
     map.on("mouseleave", "districts-fill", handleMouseLeave);
     map.on("click", "districts-fill", handleClick);
+    map.on("mousemove", "biodiversity-points", handlePointHover);
+    map.on("mouseleave", "biodiversity-points", handlePointLeave);
+    map.on("mousemove", "osm-points", handlePointHover);
+    map.on("mouseleave", "osm-points", handlePointLeave);
 
     mapRef.current = map;
 
     return () => {
       loadedRef.current = false;
-      map.off("load", handleLoad);
-      map.off("style.load", handleLoad);
-      map.off("mousemove", "districts-fill", handleMouseMove);
-      map.off("mouseleave", "districts-fill", handleMouseLeave);
-      map.off("click", "districts-fill", handleClick);
       map.remove();
       mapRef.current = null;
     };
@@ -219,8 +267,7 @@ export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
-    const nextStyle = BASEMAP_STYLES[basemap] || BASEMAP_STYLES.dark;
-    map.setStyle(nextStyle);
+    map.setStyle(BASEMAP_STYLES[basemap] || BASEMAP_STYLES.dark);
   }, [basemap]);
 
   useEffect(() => {
@@ -247,6 +294,18 @@ export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
+    map.getSource("biodiversity")?.setData(biodiversityGeoJson || EMPTY_FC);
+  }, [biodiversityGeoJson]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
+    map.getSource("osm")?.setData(osmGeoJson || EMPTY_FC);
+  }, [osmGeoJson]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
     const visibility = visible ? "visible" : "none";
     if (map.getLayer("districts-fill")) {
       map.setLayoutProperty("districts-fill", "visibility", visibility);
@@ -267,14 +326,12 @@ export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loadedRef.current || !districtsGeoJson?.features?.length) return;
-
     for (const f of districtsGeoJson.features) {
       map.setFeatureState(
         { source: "districts", id: f.id },
         { selected: String(f.id) === String(selectedId) }
       );
     }
-
     if (!selectedId) return;
     const match = districtsGeoJson.features.find((f) => String(f.id) === String(selectedId));
     if (match?.bbox && match.bbox.every(Number.isFinite)) {
@@ -298,10 +355,18 @@ export function MapCanvas({ districtsGeoJson, dataMode = "live", onHoverFeature 
           <span className="inline-block h-2.5 w-2.5 rounded-sm bg-sky-500/50 border border-sky-300" />
           <span>{dataMode === "demo" ? "Navi Mumbai Demo AOI" : "District AOI"}</span>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="inline-block h-2.5 w-2.5 rounded-sm bg-sky-400 border border-white" />
-          <span>Selected AOI</span>
-        </div>
+        {(biodiversityGeoJson?.features?.length || 0) > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-400 border border-emerald-950" />
+            <span>iNaturalist ({biodiversityGeoJson.features.length})</span>
+          </div>
+        )}
+        {(osmGeoJson?.features?.length || 0) > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-400 border border-amber-950" />
+            <span>OSM Features ({osmGeoJson.features.length})</span>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, Query
 
 from backend.data.navi_mumbai_demo import NAVI_MUMBAI_CENTER
-from backend.routers.layers import get_open_meteo_forecast
+from backend.routers.layers import get_open_meteo_aq, get_open_meteo_forecast
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
@@ -116,6 +116,86 @@ async def get_weather_summary(
     }
 
 
+@router.get("/navi-mumbai/air-quality-summary")
+async def get_air_quality_summary(
+    lat: float = Query(NAVI_MUMBAI_CENTER["lat"], ge=-90, le=90),
+    lon: float = Query(NAVI_MUMBAI_CENTER["lon"], ge=-180, le=180),
+    hours: int = Query(24, ge=6, le=72),
+) -> Dict[str, Any]:
+    aq_env = await get_open_meteo_aq(lat=lat, lon=lon, hours=hours)
+    if aq_env.get("status") != "ok" or not aq_env.get("data"):
+        return {
+            "status": "unavailable",
+            "freshness_mode": aq_env.get("freshness_mode", "unavailable"),
+            "location": {"name": "Navi Mumbai AOI", "lat": lat, "lon": lon},
+            "error": aq_env.get("error"),
+            "note": aq_env.get("note") or "Air quality analytics unavailable.",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "metrics": None,
+            "current": None,
+            "series": [],
+        }
+
+    data = aq_env["data"]
+    hourly = data.get("hourly") or {}
+    times = hourly.get("time") or []
+    pm25 = hourly.get("pm2_5") or []
+    pm10 = hourly.get("pm10") or []
+    eaqi = hourly.get("european_aqi") or []
+
+    pm25_stats = _safe_stats(pm25)
+    pm10_stats = _safe_stats(pm10)
+    eaqi_stats = _safe_stats(eaqi)
+    who_exceedance_hours = sum(1 for v in pm25 if v is not None and float(v) > 15.0)
+
+    series = [
+        {
+            "time": times[i],
+            "pm2_5": pm25[i] if i < len(pm25) else None,
+            "pm10": pm10[i] if i < len(pm10) else None,
+            "european_aqi": eaqi[i] if i < len(eaqi) else None,
+        }
+        for i in range(len(times))
+    ]
+
+    return {
+        "status": "ok",
+        "freshness_mode": aq_env.get("freshness_mode", "live"),
+        "location": {
+            "name": "Navi Mumbai AOI",
+            "lat": data.get("latitude", lat),
+            "lon": data.get("longitude", lon),
+            "timezone": data.get("timezone", "Asia/Kolkata"),
+        },
+        "time_range": {
+            "start": times[0] if times else None,
+            "end": times[-1] if times else None,
+            "hours": len(times),
+        },
+        "current": data.get("current") or {},
+        "units": data.get("hourly_units") or {"pm2_5": "µg/m³", "pm10": "µg/m³", "european_aqi": "EAQI"},
+        "metrics": {
+            "pm2_5": pm25_stats,
+            "pm10": pm10_stats,
+            "european_aqi": eaqi_stats,
+            "hours_pm2_5_gt_15": who_exceedance_hours,
+        },
+        "series": series,
+        "methodology": (
+            "Descriptive statistics over Open-Meteo/CAMS hourly atmospheric model output, plus count of hours "
+            "exceeding 15 µg/m³ PM2.5 (WHO 2021 24-hour reference threshold shown for context only)."
+        ),
+        "limitations": (
+            "Model-derived atmospheric estimate, not CPCB/MPCB reference-grade ground monitor data. "
+            "Connect OPENAQ_API_KEY or DATA_GOV_IN_API_KEY for station observations."
+        ),
+        "attribution": aq_env.get("attribution"),
+        "license": aq_env.get("license"),
+        "retrieval_time": aq_env.get("retrieval_time"),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 @router.get("/ml-readiness")
 def get_ml_readiness() -> Dict[str, Any]:
     return {
@@ -134,13 +214,13 @@ def get_ml_readiness() -> Dict[str, Any]:
             "metrics": None,
         },
         "dl_satellite": {
-            "status": "integration_point_ready",
+            "status": "catalog_live_tiles_pending",
             "reason": (
-                "No Copernicus Data Space credentials or labeled Sentinel-2 imagery patches are configured. "
-                "Satellite imagery is never claimed to be real-time."
+                "Public Copernicus Data Space Sentinel-2 acquisition metadata is live (no key required). "
+                "Raster tile downloads and DL segmentation still require CDSE credentials and labeled patches."
             ),
             "required_env": ["COPERNICUS_CLIENT_ID", "COPERNICUS_CLIENT_SECRET", "COPERNICUS_BASE_URL"],
-            "recommended_stack": "STAC catalog search -> COG windowed reads (Rasterio) -> PyTorch segmentation baseline",
+            "recommended_stack": "STAC/OData search -> COG windowed reads (Rasterio) -> PyTorch segmentation baseline",
             "metrics": None,
         },
         "checked_at": datetime.now(timezone.utc).isoformat(),

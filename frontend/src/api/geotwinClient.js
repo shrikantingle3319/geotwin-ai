@@ -174,6 +174,26 @@ export const geotwinClient = {
     return requestJson(`/api/analytics/navi-mumbai/weather-summary${qs}`, { signal });
   },
 
+  fetchAirQualitySummary({ lat = 19.033, lon = 73.0297, hours = 24, signal } = {}) {
+    const qs = buildQuery({ lat, lon, hours });
+    return requestJson(`/api/analytics/navi-mumbai/air-quality-summary${qs}`, { signal });
+  },
+
+  fetchSentinel2Catalog({ lat = 19.033, lon = 73.0297, limit = 5, signal } = {}) {
+    const qs = buildQuery({ lat, lon, limit });
+    return requestJson(`/api/layers/satellite/sentinel2${qs}`, { signal });
+  },
+
+  fetchInaturalistGeoJson({ perPage = 40, signal } = {}) {
+    const qs = buildQuery({ per_page: perPage });
+    return requestJson(`/api/layers/inaturalist/geojson${qs}`, { signal });
+  },
+
+  fetchOsmGeoJson({ feature = "hospital", signal } = {}) {
+    const qs = buildQuery({ feature });
+    return requestJson(`/api/layers/osm_overpass/geojson${qs}`, { signal });
+  },
+
   fetchMlReadiness(signal) {
     return requestJson("/api/analytics/ml-readiness", { signal });
   },

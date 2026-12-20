@@ -58,7 +58,11 @@ def test_layers_registry_and_copernicus_env_alignment(monkeypatch):
     body = res.json()
     by_id = {item["id"]: item for item in body["sources"]}
     assert "open_meteo" in by_id
+    assert "open_meteo_aq" in by_id
+    assert "open_meteo_elevation" in by_id
+    assert "copernicus_catalog" in by_id
     assert by_id["copernicus"]["configured"] is True
+    assert by_id["copernicus_catalog"]["requires_key"] is False
 
 
 def test_missing_api_keys_return_helpful_fallback(monkeypatch):
@@ -81,6 +85,7 @@ def test_ml_readiness_honest_status():
     body = res.json()
     assert body["ml_baseline"]["status"] == "not_trained"
     assert body["ml_baseline"]["metrics"] is None
+    assert body["dl_satellite"]["status"] == "catalog_live_tiles_pending"
     assert body["dl_satellite"]["metrics"] is None
 
 
@@ -116,6 +121,60 @@ def test_weather_summary_with_mocked_forecast():
     assert body["metrics"]["total_precipitation_mm"] == 0.2
 
 
+def test_air_quality_summary_with_mocked_aq():
+    fake_aq = {
+        "status": "ok",
+        "freshness_mode": "live",
+        "attribution": "Air quality model data by Open-Meteo / CAMS (CC BY 4.0)",
+        "license": "CC-BY-4.0",
+        "retrieval_time": "2026-12-20T16:00:00+00:00",
+        "data": {
+            "latitude": 19.0,
+            "longitude": 73.0,
+            "timezone": "Asia/Kolkata",
+            "current": {"pm2_5": 18.2, "pm10": 32.0, "european_aqi": 45},
+            "hourly_units": {"pm2_5": "µg/m³", "pm10": "µg/m³", "european_aqi": "EAQI"},
+            "hourly": {
+                "time": ["2026-12-20T00:00", "2026-12-20T01:00", "2026-12-20T02:00", "2026-12-20T03:00", "2026-12-20T04:00", "2026-12-20T05:00"],
+                "pm2_5": [10.0, 14.0, 16.0, 20.0, 22.0, 12.0],
+                "pm10": [20.0, 24.0, 28.0, 35.0, 40.0, 22.0],
+                "european_aqi": [30, 38, 42, 48, 50, 35],
+            },
+        },
+    }
+    with patch("backend.routers.analytics.get_open_meteo_aq", new=AsyncMock(return_value=fake_aq)):
+        res = client.get("/api/analytics/navi-mumbai/air-quality-summary?hours=6")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["metrics"]["hours_pm2_5_gt_15"] == 3
+    assert body["current"]["pm2_5"] == 18.2
+
+
+def test_geojson_converters():
+    inat_fc = layers._inat_to_geojson({
+        "results": [
+            {
+                "id": 101,
+                "geojson": {"type": "Point", "coordinates": [73.03, 19.04]},
+                "taxon": {"preferred_common_name": "Greater Flamingo", "name": "Phoenicopterus roseus"},
+                "quality_grade": "research",
+            }
+        ]
+    })
+    assert inat_fc["type"] == "FeatureCollection"
+    assert inat_fc["features"][0]["properties"]["name"] == "Greater Flamingo"
+
+    osm_fc = layers._overpass_to_geojson({
+        "elements": [
+            {"type": "way", "id": 55, "center": {"lat": 19.06, "lon": 73.01}, "tags": {"name": "City Hospital", "amenity": "hospital"}}
+        ]
+    }, "hospital")
+    assert osm_fc["type"] == "FeatureCollection"
+    assert osm_fc["features"][0]["geometry"]["coordinates"] == [73.01, 19.06]
+    assert osm_fc["features"][0]["properties"]["name"] == "City Hospital"
+
+
 def test_weather_summary_handles_upstream_outage():
     fake_err = {"status": "upstream_error", "freshness_mode": "unavailable", "error": "timeout", "note": "down"}
     with patch("backend.routers.analytics.get_open_meteo_forecast", new=AsyncMock(return_value=fake_err)):
@@ -127,7 +186,7 @@ def test_weather_summary_handles_upstream_outage():
 
 def test_rag_query_no_key_fallback(monkeypatch):
     monkeypatch.delenv("LLM_API_KEY", raising=False)
-    res = client.post("/api/rag/query", json={"query": "Tell me about Sanpada and Copernicus"})
+    res = client.post("/api/rag/query", json={"query": "Tell me about Sanpada"})
     assert res.status_code == 200
     body = res.json()
     assert body["mode"] == "grounded_retrieval_only"
