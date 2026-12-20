@@ -6,7 +6,7 @@ export function FeatureInspector({ selectedFeature }) {
   if (!selectedFeature) {
     return (
       <p className="text-xs text-slate-400">
-        Click any district on the map or pick one from the selector to inspect its geometry and metadata.
+        Click any area on the map or choose one from the selector to inspect its geometry, CRS, and provenance.
       </p>
     );
   }
@@ -43,9 +43,11 @@ export function FeatureInspector({ selectedFeature }) {
         </button>
       </div>
 
-      <dl className="grid grid-cols-2 gap-2 rounded border border-slate-800 bg-slate-900/60 p-3 text-xs">
-        <dt className="text-slate-400">District ID</dt>
+      <dl className="grid grid-cols-2 gap-2 rounded border border-slate-800 bg-slate-950/60 p-3 text-xs">
+        <dt className="text-slate-400">AOI ID</dt>
         <dd className="text-right font-mono">{properties.id}</dd>
+        <dt className="text-slate-400">Mode</dt>
+        <dd className="text-right uppercase text-amber-300">{properties.data_mode || "live"}</dd>
         <dt className="text-slate-400">State Code</dt>
         <dd className="text-right font-mono">{properties.stateCode}</dd>
         <dt className="text-slate-400">Source</dt>
@@ -56,7 +58,8 @@ export function FeatureInspector({ selectedFeature }) {
 
       {bbox && (
         <div className="text-xs text-slate-400">
-          Bounds: <span className="font-mono">{bbox.map((n) => n.toFixed(3)).join(", ")}</span>
+          Bounds (EPSG:4326):{" "}
+          <span className="font-mono">{bbox.map((n) => n.toFixed(3)).join(", ")}</span>
         </div>
       )}
 
