@@ -1,5 +1,5 @@
 import os
-
+from fastapi import Query
 import psycopg
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
@@ -140,6 +140,50 @@ def get_subdistricts(
             rows = cur.fetchall()
     return _to_feature_collection(rows)
 
+@app.get("/api/aoi/wards")
+def get_wards(simplify: float = Query(0.0005, ge=0.0, le=0.1)) -> dict:
+    with psycopg.connect(get_conninfo(), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    id,
+                    name,
+                    properties->>'dtname' AS dtname,
+                    properties->>'d_pan_name' AS d_pan_name,
+                    properties->>'stcode11' AS stcode11,
+                    properties->>'state_lgd' AS state_lgd,
+                    source_name AS source,
+                    properties->>'license' AS license,
+                    ST_AsGeoJSON(
+                        ST_SimplifyPreserveTopology(geom, %s)
+                    )::json AS geometry
+                FROM aoi_boundaries
+                WHERE zone_type = 'ward'
+                ORDER BY name ASC
+                """,
+                (simplify,),
+            )
+            rows = cur.fetchall()
+
+    features = [
+        {
+            "type": "Feature",
+            "id": row["id"],
+            "properties": {
+                "name": row["name"],
+                "dtname": row["dtname"],
+                "d_pan_name": row["d_pan_name"],
+                "stcode11": row["stcode11"],
+                "state_lgd": row["state_lgd"],
+                "source": row["source"],
+                "license": row["license"],
+            },
+            "geometry": row["geometry"],
+        }
+        for row in rows
+    ]
+    return {"type": "FeatureCollection", "features": features}
 
 @app.get("/api/aoi/villages")
 def get_villages(

@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS aoi_boundaries (
 );
 
 CREATE INDEX IF NOT EXISTS idx_aoi_boundaries_geom
-    ON aoi_boundaries USING GIST (geom);
+ON aoi_boundaries USING GIST (geom);
 
 CREATE TABLE IF NOT EXISTS weather_observations (
     id BIGSERIAL PRIMARY KEY,
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS weather_observations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_weather_aoi_time
-    ON weather_observations (aoi_id, observed_at DESC);
+ON weather_observations (aoi_id, observed_at DESC);
 
 CREATE TABLE IF NOT EXISTS pipeline_runs (
     id BIGSERIAL PRIMARY KEY,
@@ -38,3 +38,14 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     started_at TIMESTAMPTZ NOT NULL,
     finished_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Already in your schema:
+CREATE INDEX IF NOT EXISTS idx_aoi_boundaries_geom
+ON aoi_boundaries USING GIST (geom);
+
+-- Add these for fast state filtering (adjust if these are top-level columns instead of JSONB):
+CREATE INDEX IF NOT EXISTS idx_aoi_stcode11
+ON aoi_boundaries ((properties->>'stcode11'));
+
+CREATE INDEX IF NOT EXISTS idx_aoi_state_lgd
+ON aoi_boundaries ((properties->>'state_lgd'));
