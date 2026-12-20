@@ -1,0 +1,5 @@
+fastapi==0.168.3
+uvicorn
+psycopg[binary]==3.3.10
+httpx
+python-dotenv
