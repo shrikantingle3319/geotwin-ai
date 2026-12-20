@@ -6,10 +6,11 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
+from backend.routers.layers import router as layers_router
 
 load_dotenv()
-
 app = FastAPI(title="GeoTwin AI API", version="0.2.0")
+app.include_router(layers_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -48,6 +49,9 @@ def _to_feature_collection(rows: list[dict]) -> dict:
     ]
     return {"type": "FeatureCollection", "features": features}
 
+@app.get("/")
+def root() -> dict:
+    return {"message": "GeoTwin AI API is running", "docs": "/docs"}
 
 @app.get("/health")
 def health() -> dict:
