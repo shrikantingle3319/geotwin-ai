@@ -207,3 +207,48 @@ def test_cache_helper_marks_cached():
     assert hit is not None
     assert hit["freshness_mode"] == "cached"
     asyncio.run(asyncio.sleep(0))
+
+
+def test_what_if_simulator():
+    res = client.post(
+        "/api/simulate/what-if",
+        json={"rainfall_delta_pct": 40, "vegetation_delta_pct": -20, "urbanization_delta_pct": 15},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["model_type"] == "transparent_parametric_heuristic"
+    assert body["data_mode"] == "demo_simulation"
+    assert len(body["results"]) == 6
+    assert all(0.0 <= r["simulated_index"] <= 1.0 for r in body["results"])
+    assert body["results"][0]["simulated_index"] > body["results"][0]["baseline_index"]
+
+
+def test_feedback_endpoint():
+    res = client.post(
+        "/api/feedback",
+        json={"category": "data", "message": "Check Sanpada boundary alignment", "aoi_id": "nm-sanpada"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "logged_in_memory"
+    assert body["id"].startswith("fb-")
+
+
+def test_gbif_to_geojson_converter():
+    fc = layers._gbif_to_geojson({
+        "results": [
+            {"key": 77, "decimalLatitude": 19.05, "decimalLongitude": 73.02, "vernacularName": "Purple Heron", "scientificName": "Ardea purpurea"}
+        ]
+    })
+    assert fc["type"] == "FeatureCollection"
+    assert fc["features"][0]["properties"]["name"] == "Purple Heron"
+
+
+def test_rag_includes_evidence_graph(monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    res = client.post("/api/rag/query", json={"query": "Tell me about Sanpada"})
+    assert res.status_code == 200
+    body = res.json()
+    assert isinstance(body.get("evidence_graph"), list)
+    assert len(body["evidence_graph"]) >= 1
+    assert "counterclaim" in body["evidence_graph"][0]

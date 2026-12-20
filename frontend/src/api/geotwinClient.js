@@ -194,6 +194,24 @@ export const geotwinClient = {
     return requestJson(`/api/layers/osm_overpass/geojson${qs}`, { signal });
   },
 
+  fetchSentinel1Catalog({ lat = 19.033, lon = 73.0297, limit = 5, signal } = {}) {
+    const qs = buildQuery({ lat, lon, limit });
+    return requestJson(`/api/layers/satellite/sentinel1${qs}`, { signal });
+  },
+
+  fetchGbifGeoJson({ limit = 40, signal } = {}) {
+    const qs = buildQuery({ limit });
+    return requestJson(`/api/layers/gbif/geojson${qs}`, { signal });
+  },
+
+  runWhatIf(body, signal) {
+    return requestJson("/api/simulate/what-if", { method: "POST", body, signal });
+  },
+
+  submitFeedback(body, signal) {
+    return requestJson("/api/feedback", { method: "POST", body, signal });
+  },
+
   fetchMlReadiness(signal) {
     return requestJson("/api/analytics/ml-readiness", { signal });
   },

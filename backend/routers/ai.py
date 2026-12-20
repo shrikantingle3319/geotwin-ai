@@ -173,6 +173,16 @@ async def query_rag(payload: RagQueryRequest) -> Dict[str, Any]:
         "llm_configured": llm_configured,
         "matched_aoi_ids": matched_aoi_ids,
         "citations": citations,
+        "evidence_graph": [
+            {
+                "claim": facts[0][:180] if facts else "No claim generated",
+                "source": c["label"],
+                "data_mode": c["data_mode"],
+                "timestamp": c["timestamp"],
+                "counterclaim": "Verify against in-situ municipal sensors or official surveys before safety-critical action.",
+            }
+            for c in citations
+        ],
         "note": (
             "LLM_API_KEY is not configured; returning deterministic grounded retrieval over live keyless APIs and registry metadata."
             if not llm_configured

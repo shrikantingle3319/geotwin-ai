@@ -7,6 +7,10 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from fastapi import APIRouter, HTTPException, Query
 
+from backend.providers.satellite import CopernicusPublicProvider
+
+_CDSE_PROVIDER = CopernicusPublicProvider()
+
 router = APIRouter(prefix="/api/layers", tags=["layers"])
 
 TIMEOUT = httpx.Timeout(20.0, connect=8.0)
@@ -926,6 +930,113 @@ async def get_osm_overpass_geojson(
 
     env = _envelope("osm_overpass", fc, freshness_mode="live", latency_ms=latency_ms)
     _cache_set(cache_key, env, ttl=600)
+    return env
+
+
+
+
+def _gbif_to_geojson(payload: Dict[str, Any]) -> Dict[str, Any]:
+    features = []
+    for item in payload.get("results") or []:
+        lat = item.get("decimalLatitude")
+        lon = item.get("decimalLongitude")
+        if lat is None or lon is None:
+            continue
+        features.append(
+            {
+                "type": "Feature",
+                "id": f"gbif-{item.get('key')}",
+                "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                "properties": {
+                    "id": str(item.get("key")),
+                    "name": item.get("vernacularName") or item.get("species") or item.get("scientificName") or "Occurrence",
+                    "scientific_name": item.get("scientificName"),
+                    "kingdom": item.get("kingdom"),
+                    "event_date": item.get("eventDate"),
+                    "source": "GBIF",
+                    "license": item.get("license") or "CC-BY-4.0",
+                    "data_mode": "live",
+                },
+            }
+        )
+    return {"type": "FeatureCollection", "features": features}
+
+
+@router.get("/satellite/sentinel1")
+async def get_sentinel1_catalog(
+    lat: float = Query(19.0330, ge=-90, le=90),
+    lon: float = Query(73.0297, ge=-180, le=180),
+    limit: int = Query(5, ge=1, le=15),
+) -> Dict[str, Any]:
+    cache_key = f"cdse_s1:{lat:.3f}:{lon:.3f}:{limit}"
+    cached = _cache_get(cache_key)
+    if cached:
+        return cached
+    try:
+        started = time.perf_counter()
+        products = await _CDSE_PROVIDER.search_scenes(lat=lat, lon=lon, collection="SENTINEL-1", limit=limit)
+        latency_ms = (time.perf_counter() - started) * 1000
+    except Exception as exc:
+        return _envelope(
+            "copernicus_catalog",
+            [],
+            status="upstream_error",
+            freshness_mode="unavailable",
+            error=str(exc)[:300],
+            note="Copernicus public OData catalog unreachable for Sentinel-1 SAR.",
+        )
+    latest_acq = products[0]["acquired_start"] if products else None
+    env = _envelope(
+        "copernicus_catalog",
+        products,
+        freshness_mode="delayed",
+        observation_time=latest_acq,
+        latency_ms=latency_ms,
+        note="Sentinel-1 SAR radar metadata (cloud-penetrating for monsoon flood monitoring; delayed catalog).",
+    )
+    _cache_set(cache_key, env, ttl=900)
+    return env
+
+
+@router.get("/gbif/geojson")
+async def get_gbif_geojson(
+    min_lat: float = Query(18.99, ge=-90, le=90),
+    max_lat: float = Query(19.18, ge=-90, le=90),
+    min_lon: float = Query(72.97, ge=-180, le=180),
+    max_lon: float = Query(73.11, ge=-180, le=180),
+    limit: int = Query(40, ge=1, le=200),
+) -> Dict[str, Any]:
+    cache_key = f"gbif_geo:{min_lat:.3f}:{max_lat:.3f}:{min_lon:.3f}:{max_lon:.3f}:{limit}"
+    cached = _cache_get(cache_key)
+    if cached:
+        return cached
+    url = "https://api.gbif.org/v1/occurrence/search"
+    params = {
+        "decimalLatitude": f"{min_lat},{max_lat}",
+        "decimalLongitude": f"{min_lon},{max_lon}",
+        "hasCoordinate": "true",
+        "limit": limit,
+    }
+    try:
+        res, latency_ms = await _request_with_retry("GET", url, params=params)
+        res.raise_for_status()
+        fc = _gbif_to_geojson(res.json())
+    except Exception as exc:
+        return _envelope(
+            "gbif",
+            {"type": "FeatureCollection", "features": []},
+            status="upstream_error",
+            freshness_mode="unavailable",
+            error=str(exc)[:300],
+        )
+    env = _envelope(
+        "gbif",
+        fc,
+        freshness_mode="live",
+        latency_ms=latency_ms,
+        note="Observation records only, not a complete wildlife census.",
+    )
+    _cache_set(cache_key, env)
     return env
 
 

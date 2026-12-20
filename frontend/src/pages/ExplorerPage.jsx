@@ -4,6 +4,7 @@ import { AnalyticsPanel } from "../components/AnalyticsPanel";
 import { FeatureInspector } from "../components/FeatureInspector";
 import { LayerManager } from "../components/LayerManager";
 import { MapCanvas } from "../components/MapCanvas";
+import { SimulatePanel } from "../components/SimulatePanel";
 import { useGeoStore } from "../store/useGeoStore";
 
 export function ExplorerPage() {
@@ -281,6 +282,13 @@ export function ExplorerPage() {
           </button>
           <button
             type="button"
+            onClick={() => openDrawer("simulate")}
+            className="rounded border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800"
+          >
+            What-If
+          </button>
+          <button
+            type="button"
             onClick={() => openDrawer("ai")}
             className="rounded bg-sky-500 px-2 py-1 text-xs font-medium text-slate-950 hover:bg-sky-400"
           >
@@ -358,7 +366,7 @@ export function ExplorerPage() {
           <aside className="w-80 shrink-0 border-l border-slate-800 bg-slate-900 p-4 overflow-y-auto space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
               <div className="flex gap-1.5 text-xs">
-                {["inspector", "layers", "analytics", "ai"].map((tab) => (
+                {["inspector", "layers", "analytics", "simulate", "ai"].map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -402,9 +410,22 @@ export function ExplorerPage() {
                 mlReadiness={mlReadiness}
               />
             )}
+            {drawer.tab === "simulate" && <SimulatePanel />}
             {drawer.tab === "ai" && (
               <div className="space-y-3 text-sm">
                 <form onSubmit={handleRagSubmit} className="space-y-2">
+                  <div className="flex flex-wrap gap-1">
+                    {["Navi Mumbai weather", "Current PM2.5 AQI", "Latest Sentinel-2 scene", "Elevation & Sanpada"].map((sample) => (
+                      <button
+                        key={sample}
+                        type="button"
+                        onClick={() => setRagQuery(sample)}
+                        className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-300 hover:border-sky-500"
+                      >
+                        {sample}
+                      </button>
+                    ))}
+                  </div>
                   <textarea
                     rows={3}
                     value={ragQuery}

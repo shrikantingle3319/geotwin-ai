@@ -13,6 +13,8 @@ from backend.data.navi_mumbai_demo import NAVI_MUMBAI_DEMO_NODES
 from backend.routers.ai import router as ai_router
 from backend.routers.analytics import router as analytics_router
 from backend.routers.layers import router as layers_router
+from backend.routers.reports import router as reports_router
+from backend.routers.simulate import router as simulate_router
 
 load_dotenv()
 
@@ -46,6 +48,8 @@ async def security_headers(request: Request, call_next):
 app.include_router(layers_router)
 app.include_router(analytics_router)
 app.include_router(ai_router)
+app.include_router(simulate_router)
+app.include_router(reports_router)
 
 
 def _db_configured() -> bool:
