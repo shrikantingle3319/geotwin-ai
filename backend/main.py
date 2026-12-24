@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+# Load environment variables from .env file
 import psycopg
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -9,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
+# Load environment variables from .env file
 from backend.data.navi_mumbai_demo import NAVI_MUMBAI_DEMO_NODES
 from backend.routers.ai import router as ai_router
 from backend.routers.analytics import router as analytics_router
@@ -16,7 +18,14 @@ from backend.routers.layers import router as layers_router
 from backend.routers.reports import router as reports_router
 from backend.routers.simulate import router as simulate_router
 
+# Load environment variables and initialize Supabase client
+from supabase import create_client, Client
+
 load_dotenv()
+
+url: str = os.environ.get("SUPABASE_URL")
+key: str = os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+supabase: Client = create_client(url, key)
 
 app = FastAPI(
     title="GeoTwin AI API",
