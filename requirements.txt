@@ -3,3 +3,4 @@ uvicorn
 psycopg[binary]==3.3.10
 httpx
 python-dotenv
+supabase
