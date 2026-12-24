@@ -23,9 +23,9 @@ from supabase import create_client, Client
 
 load_dotenv()
 
-url: str = os.environ.get("SUPABASE_URL")
-key: str = os.environ.get("SUPABASE_PUBLISHABLE_KEY")
-supabase: Client = create_client(url, key)
+url: Optional[str] = os.environ.get("SUPABASE_URL")
+key: Optional[str] = os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+supabase: Optional[Client] = create_client(url, key) if (url and key) else None
 
 app = FastAPI(
     title="GeoTwin AI API",
@@ -62,14 +62,18 @@ app.include_router(reports_router)
 
 
 def _db_configured() -> bool:
+    if (os.getenv("DATABASE_URL") or "").strip():
+        return True
     return all((os.getenv(k) or "").strip() for k in ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"))
 
-
 def get_conninfo() -> str:
+    database_url = (os.getenv("DATABASE_URL") or "").strip()
+    if database_url:
+        return database_url
     if not _db_configured():
         raise HTTPException(
             status_code=503,
-            detail="Database credentials are not configured. Set POSTGRES_USER, POSTGRES_PASSWORD, and POSTGRES_DB in .env.",
+            detail="Database credentials are not configured. Set DATABASE_URL or POSTGRES_* variables.",
         )
     return make_conninfo(
         host=os.getenv("POSTGRES_HOST", "127.0.0.1"),
@@ -78,7 +82,6 @@ def get_conninfo() -> str:
         password=os.environ["POSTGRES_PASSWORD"],
         dbname=os.environ["POSTGRES_DB"],
     )
-
 
 def _safe_connect():
     conninfo = get_conninfo()
